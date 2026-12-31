@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Подарок</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Pacifico&subset=cyrillic&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+  #gift{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:#0b0b10;color:#fff;z-index:5;transition:opacity .8s}
+  #gift button{font-size:20px;padding:16px 36px;border-radius:16px;border:0;background:#2a7bff;color:#fff}
+  #gift p{opacity:.7;margin-bottom:24px}
+  #code{position:fixed;left:12px;right:12px;bottom:14px;max-width:520px;margin:auto;background:#14161c;
+    border-radius:10px;padding:8px 12px 10px;color:#9fb3d9;font:10px/1.45 Menlo,monospace;height:76px;overflow:hidden;
+    box-shadow:0 4px 20px #000a;opacity:0;transition:opacity 1s}
+  #code .dots span{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+  #code .t{color:#6b7488;margin-left:6px}
+  #code pre{margin:5px 0 0;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="code"><div class="dots"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span><span class="t">flower_gift.js — код</span></div><pre id="pre"></pre></div>
+
+<script>
+const tg = window.Telegram && Telegram.WebApp; if (tg){tg.ready();tg.expand();}
+
+// ---------- код, из символов которого состоит всё ----------
+const CODE=`const bouquet = await load('flowers.bin');
+const wish = "цветочек моему цветочку";
+const chars = [...bouquet.code];
+const camera = { distance: 14, pitch: 0.25 };
+function openPetal(point, t) {
+  const { start, end, anchor, position } = point;
+  const bloom = smoothstep(start, end, t);
+  return mix(anchor, position, bloom);
+}
+function drawFlower(time) { for (p of petals) p.move(time); }`;
+const CHARS=[...new Set(CODE.replace(/\s/g,''))];
+const rc=()=>CHARS[Math.random()*CHARS.length|0];
+
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+let W,H,DPR;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;buildText();}
+addEventListener('resize',resize);
+
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const mul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=Math.hypot(...a)||1;return [a[0]/l,a[1]/l,a[2]/l]};
+const ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+const scatter=()=>{const r=rnd(9,20),a=rnd(0,6.28),e=rnd(-1,1);const s=Math.sqrt(1-e*e);return [Math.cos(a)*s*r,e*r*.9,Math.sin(a)*s*r]};
+
+// ---------- букет: альстромерии ----------
+const PALETTE=[[255,200,220],[255,222,200],[240,214,255],[255,236,214],[255,188,208],[255,240,246]];
+const BASE=[0,-7,0];
+const flowers=[], parts=[];
+const GROUPS=1, PER=7;
+function mk(p,col,kind,extra){
+  const o={p,col,kind,ch:rc(),ph:rnd(0,6.28),sc:scatter(),swirl:rnd(0,6.28),spd:rnd(.6,1.4),...extra};
+  parts.push(o);return o;
+}
+function bez(t,c,h){return add(add(mul(BASE,(1-t)*(1-t)),mul(c,2*t*(1-t))),mul(h,t*t))}
+for(let g=0;g<GROUPS;g++){
+  const ga=g/GROUPS*Math.PI*2+rnd(-.25,.25), gr=g===0?0:rnd(2.2,3.6);
+  const gc=[Math.cos(ga)*gr, g===0?5:rnd(2.5,4.2), Math.sin(ga)*gr];
+  for(let q=0;q<PER;q++){
+    const qa=(q-1)/6*Math.PI*2+.3; const head=q===0?[0,5.8,0]:[Math.cos(qa)*4.4,rnd(1.2,2.6),Math.sin(qa)*4.4];
+    const ctrl=[head[0]*.2,-2,head[2]*.2];
+    const d=norm([head[0]*.8,1,head[2]*.8]);
+    const e1=norm(cross(d,[.3,0,1])), e2=cross(d,e1);
+    const pal=PALETTE[(g*PER+q)%PALETTE.length];
+    const idx=flowers.length;
+    const f={head,d,e1,e2,delay:rnd(0,.4),size:rnd(2.3,2.7),pal};
+    flowers.push(f);
+    // стебель
+    for(let s=0;s<85;s++){
+      const t=Math.random(), p=bez(t,ctrl,head);
+      mk([p[0]+rnd(-.07,.07),p[1],p[2]+rnd(-.07,.07)],[rnd(165,200)|0,rnd(215,240)|0,rnd(175,205)|0],'stem',{h:t*.5});
+    }
+    // узкие ланцетные листья
+    for(let l=0;l<3;l++){
+      const t=rnd(.2,.75), sp=bez(t,ctrl,head);
+      const ang=rnd(0,6.28), dir=norm([Math.cos(ang),.55,Math.sin(ang)]);
+      for(let s=0;s<22;s++){
+        const u=Math.random(), w=Math.sin(u*Math.PI)*rnd(-.16,.16);
+        mk(add(sp,add(mul(dir,u*2.4),[0,-u*u*.9,w])),[185,rnd(225,242)|0,195],'stem',{h:.5});
+      }
+    }
+    // 6 лепестков: 3 внешних широких и 3 внутренних узких с крапинками
+    for(let k=0;k<6;k++){
+      const outer=k%2===0, ang=k*Math.PI/3;
+      const rad=add(mul(e1,Math.cos(ang)),mul(e2,Math.sin(ang)));
+      const tan=add(mul(e1,-Math.sin(ang)),mul(e2,Math.cos(ang)));
+      const upper=(k===1||k===5);      // два верхних внутренних — с полосками
+      const cnt=outer?95:70;
+      for(let s=0;s<cnt;s++){
+        const u=Math.pow(Math.random(),.85), v=rnd(-1,1);
+        let col=pal.map(c=>Math.min(255,c+Math.random()*12|0));
+        if(u<.22) col=[255,236,150];                                   // жёлтое горлышко
+        else if(upper&&Math.abs(v)<.35&&u<.65&&Math.random()<.7) col=[205,95,135]; // тёмные штрихи
+        else if(!outer&&Math.random()<.12) col=[225,130,165];           // крапинки
+        const edge=(Math.abs(v)>.82||u>.9); if(edge) col=col.map(c=>Math.min(255,c+30));
+        mk(null,col,'petal',{f:idx,rad,tan,u,v,outer,edge,inner:1-Math.abs(v)*.6,h:.7});
+      }
+    }
+  }
+}
+const strays=[];
+for(let i=0;i<150;i++) strays.push({x:rnd(-9,9),y:rnd(-8,9),z:rnd(-5,5),vy:rnd(.15,.5),ch:rc(),ph:rnd(0,6.28)});
+
+// ---------- текст из символов кода ----------
+let textP=[];
+function buildText(){
+  const off=document.createElement('canvas'), o=off.getContext('2d');
+  const F='Arial, Helvetica, sans-serif';
+  const fs=Math.min(W/6.2,84,H*.13);
+  const l1='цветочек', l2='моему цветочку';
+  off.width=W;off.height=Math.ceil(fs*2.9);
+  o.fillStyle='#fff';o.strokeStyle='#fff';o.textAlign='center';o.textBaseline='middle';o.lineJoin='round';
+  o.font=`${fs}px ${F}`;
+  let f2=fs*.8; o.font=`bold ${f2}px ${F}`;
+  const w2=o.measureText(l2).width; if(w2>W*.92) f2*=W*.92/w2;
+  o.font=`bold ${fs}px ${F}`;
+  o.lineWidth=fs*.05;o.strokeText(l1,W/2,fs*.8);o.fillText(l1,W/2,fs*.8);
+  o.font=`bold ${f2}px ${F}`;o.lineWidth=f2*.05;o.strokeText(l2,W/2,fs*1.75);o.fillText(l2,W/2,fs*1.75);
+  const img=o.getImageData(0,0,off.width,off.height).data;
+  const step=Math.max(3,Math.round(fs/16));
+  textP=[];
+  const top=H*.77-fs*1.4;
+  for(let y=0;y<off.height;y+=step)for(let x=0;x<off.width;x+=step){
+    if(img[(y*off.width+x)*4+3]>128){
+      textP.push({tx:x,ty:top+y,sx:rnd(-.3,1.3)*W,sy:rnd(-.2,1.2)*H,ch:rc(),ph:rnd(0,6.28),
+        fs:step*1.55,R:Math.max(.8,step*.2),w:rnd(5,11),
+        col:Math.random()<.5?[255,205,224]:[255,238,246]});
+    }
+  }
+}
+if(document.fonts&&document.fonts.load)document.fonts.load('40px Pacifico','цветочек моему').then(buildText);
+resize();
+
+// ---------- камера ----------
+let yaw=0,pitch=.3,drag=false,lx=0,ly=0,auto=true;
+cv.addEventListener('pointerdown',e=>{drag=true;lx=e.clientX;ly=e.clientY;auto=false});
+addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(!drag)return;yaw+=(e.clientX-lx)*.01;pitch=Math.max(-.5,Math.min(.8,pitch+(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY});
+function proj(p){
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const x=p[0]*cy-p[2]*sy, z=p[0]*sy+p[2]*cy, y=p[1];
+  const y2=y*cp-z*sp, z2=y*sp+z*cp;
+  const k=22/(22+z2), sc=Math.min(W,H*.55)/17;
+  return [W/2+x*k*sc, H*.40-y2*k*sc, k];
+}
+
+// ---------- кадр ----------
+let t0=null, started=false;
+const FONT=s=>`bold ${Math.max(4,s|0)}px Menlo,monospace`;
+function frame(ts){
+  if(t0===null)t0=ts; const T=(ts-t0)/1000;
+  if(auto) yaw=Math.sin(T*.25)*.6;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  const unit=Math.min(W,H*.55)/17, sway=Math.sin(T*.8)*.05;
+
+  for(const s of parts){
+    // сборка: буквы слетаются из хаоса, сначала стебли, потом лепестки
+    const asm=ss(0,1,(T-.3-s.h*4-(s.kind==='petal'?flowers[s.f].delay*3:0)*1)/3.2*s.spd);
+    let target;
+    if(s.kind==='stem') target=s.p;
+    else{
+      const f=flowers[s.f];
+      const b=ss(0,1,(T-4.5-f.delay*5)/6);
+      const tilt=.1+b*(s.outer?1.0:.8), L=f.size*(.5+.5*b)*(s.outer?1:.92);
+      const a=tilt+b*(s.outer?.6:.35)*s.u*s.u;
+      const prof=s.outer?Math.sin(Math.PI*Math.min(1,s.u*.9+.1))**.45:Math.sin(Math.PI*Math.min(1,s.u*.9+.1))**.8*.7;
+      const w=prof*(.5+.3*b)*(s.outer?1.05:.75);
+      const r=add(mul(f.d,Math.cos(a)),mul(s.rad,Math.sin(a)));
+      target=add(f.head,add(mul(r,L*s.u),mul(s.tan,w*s.v*.9)));
+    }
+    // постоянное «живое» дрожание и течение букв
+    const wob=.12+.1*(1-asm);
+    let pos=[
+      target[0]+(s.sc[0]-target[0])*(1-asm)*(1-asm)+Math.sin(T*2.2+s.ph)*wob+Math.cos(T*3+s.swirl)*(1-asm)*1.5,
+      target[1]+(s.sc[1]-target[1])*(1-asm)*(1-asm)+Math.cos(T*2.2+s.ph)*wob+Math.sin(T*2+s.swirl)*(1-asm)*1.5,
+      target[2]+(s.sc[2]-target[2])*(1-asm)*(1-asm)+Math.sin(T*2.2+s.swirl)*wob
+    ];
+    pos[0]+=sway*(pos[1]+7)*.15;
+    // символы постоянно меняются (чаще во время сборки)
+    if(Math.random()<.015+.05*(1-asm)) s.ch=rc();
+    const q=proj(pos);
+    const tw=.85+.15*Math.sin(T*3+s.ph);
+    const al=Math.min(1,q[2]*1.15)*tw*(s.kind==='petal'?(s.edge?1:.75):.7)*(.35+.65*asm);
+    ctx.font=FONT(unit*(s.kind==='petal'?.25:.2)*q[2]);
+    ctx.fillStyle=`rgba(${s.col[0]},${s.col[1]},${s.col[2]},${al})`;
+    ctx.fillText(s.ch,q[0],q[1]);
+  }
+  for(const s of strays){
+    const y=((s.y+T*s.vy+8)%17)-8, q=proj([s.x+Math.sin(T+s.ph),y,s.z]);
+    if(Math.random()<.01)s.ch=rc();
+    ctx.font=FONT(unit*.18*q[2]);
+    ctx.fillStyle=`rgba(255,225,238,${.12+.28*Math.sin(T*2+s.ph)**2})`;
+    ctx.fillText(s.ch,q[0],q[1]);
+  }
+  // надпись из символов кода: форма неподвижна и читается, символы внутри быстро бегают
+  const ta=ss(0,1,(T-8)/3), m=ta*ta;
+  ctx.shadowColor='rgba(255,160,200,.8)';ctx.shadowBlur=3;
+  for(const s of textP){
+    const ang=T*2.2+s.ph, R=s.R*m+14*(1-m);
+    const x=s.sx+(s.tx-s.sx)*m+Math.cos(ang)*R;
+    const y=s.sy+(s.ty-s.sy)*m+Math.sin(ang)*R;
+    if(Math.random()<.015+.05*(1-m)) s.ch=rc();
+    ctx.font=FONT(s.fs);
+    ctx.fillStyle=`rgba(${s.col[0]},${s.col[1]},${s.col[2]},${(.2+.8*m)*Math.min(1,ta*3)})`;
+    ctx.fillText(s.ch,x,y);
+  }
+  ctx.shadowBlur=0;
+  requestAnimationFrame(frame);
+}
+
+function typeCode(){
+  const pre=document.getElementById('pre'),box=document.getElementById('code');let i=0;
+  const it=setInterval(()=>{i+=2;pre.textContent=CODE.slice(0,i);box.scrollTop=box.scrollHeight;if(i>=CODE.length)clearInterval(it)},45);
+}
+t0=null;requestAnimationFrame(frame);
+setTimeout(()=>{document.getElementById('code').style.opacity=1;typeCode()},2500);
+if(tg&&tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');
+</script>
+</body>
+</html>
